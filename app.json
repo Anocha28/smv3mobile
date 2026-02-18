@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "gravity-test",
-    "slug": "gravity-test",
+    "name": "smv3mobile",
+    "slug": "smv3mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "gravitytest",
+    "scheme": "smv3mobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
@@ -38,7 +38,16 @@
             "backgroundColor": "#000000"
           }
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-audio",
+      [
+        "expo-media-library",
+        {
+          "saveToGallery": true
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

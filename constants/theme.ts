@@ -8,22 +8,37 @@ import { Platform } from 'react-native';
 const tintColorLight = '#0a7ea4';
 const tintColorDark = '#fff';
 
+// Consistent tab bar colors for both modes (works great with white icons on Android)
+const tabBarColors = {
+  background: '#303841',      // Deep indigo - rich & modern
+  agentBackground: '#1D546D',  // Dark Teal for Agents
+  saleBackground: '#562F00',   // Dark Pink/Magenta for Sales
+  activeIcon: '#FFFFFF',      // White for active icons
+  inactiveIcon: '#A5B4FC',    // Soft indigo-white for inactive icons
+};
+
 export const Colors = {
   light: {
     text: '#11181C',
     background: '#fff',
     tint: tintColorLight,
     icon: '#687076',
-    tabIconDefault: '#687076',
-    tabIconSelected: tintColorLight,
+    tabIconDefault: tabBarColors.inactiveIcon,
+    tabIconSelected: tabBarColors.activeIcon,
+    tabBackground: tabBarColors.background,
+    tabBackgroundAgent: tabBarColors.agentBackground,
+    tabBackgroundSale: tabBarColors.saleBackground,
   },
   dark: {
     text: '#ECEDEE',
     background: '#151718',
     tint: tintColorDark,
     icon: '#9BA1A6',
-    tabIconDefault: '#9BA1A6',
-    tabIconSelected: tintColorDark,
+    tabIconDefault: tabBarColors.inactiveIcon,
+    tabIconSelected: tabBarColors.activeIcon,
+    tabBackground: tabBarColors.background,
+    tabBackgroundAgent: tabBarColors.agentBackground,
+    tabBackgroundSale: tabBarColors.saleBackground,
   },
 };
 
