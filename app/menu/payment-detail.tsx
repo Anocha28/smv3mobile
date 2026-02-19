@@ -383,6 +383,24 @@ export default function PaymentDetailScreen() {
                             <Text style={styles.detailLabel}>Method</Text>
                             <Text style={styles.detailValue}>{payment.method}</Text>
                         </View>
+                        {payment.receivedDate && (
+                            <View style={styles.detailRow}>
+                                <Text style={styles.detailLabel}>Received Date</Text>
+                                <Text style={styles.detailValue}>{payment.receivedDate}</Text>
+                            </View>
+                        )}
+                        {payment.receivedTime && (
+                            <View style={styles.detailRow}>
+                                <Text style={styles.detailLabel}>Received Time</Text>
+                                <Text style={styles.detailValue}>{payment.receivedTime}</Text>
+                            </View>
+                        )}
+                        {payment.slipId && (
+                            <View style={styles.detailRow}>
+                                <Text style={styles.detailLabel}>Slip ID</Text>
+                                <Text style={styles.detailValue}>{payment.slipId}</Text>
+                            </View>
+                        )}
                         {payment.cashKeeper && (
                             <View style={styles.detailRow}>
                                 <Text style={styles.detailLabel}>Cash Keeper</Text>

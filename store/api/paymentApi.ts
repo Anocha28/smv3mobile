@@ -14,6 +14,8 @@ export interface CreatePaymentPayload {
     accountingAccountId?: string;
     note?: string;
     receivedDate?: string;
+    receivedTime?: string;
+    slipId?: string;
     imageList: DraftImage[];
     securityData?: {
         browser: string;
@@ -42,6 +44,9 @@ export interface Payment {
     exchangeRate?: number;
     exchangedAmount?: number;
     note?: string;
+    receivedDate?: string;
+    receivedTime?: string;
+    slipId?: string;
     accountingAccountId?: string;
     agent: {
         name: string;
@@ -153,6 +158,9 @@ export interface PaymentDetail {
     cashKeeper?: string;
     cashLocation?: string;
     note?: string;
+    receivedDate?: string;
+    receivedTime?: string;
+    slipId?: string;
     rejectedReason?: string;
     agent: {
         name: string;

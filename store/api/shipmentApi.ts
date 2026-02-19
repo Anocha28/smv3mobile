@@ -296,6 +296,7 @@ export interface ScanResponse {
     shipmentId: string;
     tracking: string;
     courier: string;
+    scanStatus: string;
     totalBoxQty: number;
     receiverDetail: {
         name: string;

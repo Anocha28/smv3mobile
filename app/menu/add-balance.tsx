@@ -45,6 +45,8 @@ export default function AddBalanceScreen() {
     const [cashLocation, setCashLocation] = useState<string>(DRAFT_LOCATIONS[0]);
     const [customCashLocation, setCustomCashLocation] = useState('');
     const [receivedDate, setReceivedDate] = useState('');
+    const [receivedTime, setReceivedTime] = useState('');
+    const [slipId, setSlipId] = useState('');
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [selectedAccount, setSelectedAccount] = useState<string>('');
     const [showAccountModal, setShowAccountModal] = useState(false);
@@ -172,6 +174,8 @@ export default function AddBalanceScreen() {
                 accountingAccountId: selectedAccount,
                 note,
                 receivedDate,
+                receivedTime,
+                slipId,
                 imageList: images,
                 securityData,
             };
@@ -384,6 +388,62 @@ export default function AddBalanceScreen() {
                             {receivedDate || 'Select Date (YYYY-MM-DD)'}
                         </Text>
                     </TouchableOpacity>
+                </View>
+
+                {/* Received Time Input */}
+                <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Received Time (HH:mm)</Text>
+                    <View style={styles.timeInputContainer}>
+                        <TextInput
+                            style={[styles.input, styles.timeInput]}
+                            placeholder="HH"
+                            placeholderTextColor={isDark ? '#555' : '#aaa'}
+                            keyboardType="number-pad"
+                            maxLength={2}
+                            value={receivedTime.split(':')[0] || ''}
+                            onChangeText={(text) => {
+                                const cleanText = text.replace(/[^0-9]/g, '');
+                                if (cleanText.length > 2) return;
+
+                                const num = parseInt(cleanText);
+                                if (!isNaN(num) && num > 23) return;
+
+                                const minutes = receivedTime.split(':')[1] || '';
+                                setReceivedTime(`${cleanText}:${minutes}`);
+                            }}
+                        />
+                        <Text style={styles.timeSeparator}>:</Text>
+                        <TextInput
+                            style={[styles.input, styles.timeInput]}
+                            placeholder="mm"
+                            placeholderTextColor={isDark ? '#555' : '#aaa'}
+                            keyboardType="number-pad"
+                            maxLength={2}
+                            value={receivedTime.split(':')[1] || ''}
+                            onChangeText={(text) => {
+                                const cleanText = text.replace(/[^0-9]/g, '');
+                                if (cleanText.length > 2) return;
+
+                                const num = parseInt(cleanText);
+                                if (!isNaN(num) && num > 59) return;
+
+                                const hours = receivedTime.split(':')[0] || '';
+                                setReceivedTime(`${hours}:${cleanText}`);
+                            }}
+                        />
+                    </View>
+                </View>
+
+                {/* Slip ID Input */}
+                <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Slip ID</Text>
+                    <TextInput
+                        style={styles.input}
+                        value={slipId}
+                        onChangeText={setSlipId}
+                        placeholder="Enter Slip ID"
+                        placeholderTextColor={isDark ? '#555' : '#aaa'}
+                    />
                 </View>
 
                 {/* Accounting Account Selection */}
@@ -642,5 +702,19 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     },
     modalItemTextSelected: {
         color: '#fff',
+    },
+    timeInputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    timeInput: {
+        flex: 1,
+        textAlign: 'center',
+    },
+    timeSeparator: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        color: isDark ? '#fff' : '#1a1a1a',
     },
 });

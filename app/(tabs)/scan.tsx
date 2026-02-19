@@ -18,8 +18,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// Audio source for success beep
+// Audio sources for scan status beeps
 const successSound = require('@/assets/sounds/beep-success.mp3');
+const errorSound = require('@/assets/sounds/beep-error.mp3');
+const warningSound = require('@/assets/sounds/beep-warning.mp3');
 
 export default function ScanScreen() {
     const colorScheme = useColorScheme();
@@ -30,6 +32,7 @@ export default function ScanScreen() {
     const [isCameraOpen, setIsCameraOpen] = useState(false);
     const [scanned, setScanned] = useState(false);
     const [shipmentData, setShipmentData] = useState<any | null>(null); // Using any temporarily to avoid type conflicts with ScanResponse vs ScannedShipment if they differ
+
     const lastScannedRef = useRef<string | null>(null);
 
     // Analysis Modal State
@@ -48,16 +51,44 @@ export default function ScanScreen() {
     const scannedShipments = scannedListResponse?.foundShipments || [];
     const courierData = scannedListResponse?.courierData || [];
 
-    const [scanShipment, { isLoading: isScanning, error: scanError }] = useScanShipmentMutation();
+    const [scanShipment, { isLoading: isScanning, error: scanError, reset }] = useScanShipmentMutation();
 
-    // Audio player for success sound
-    const player = useAudioPlayer(successSound);
+    // Audio players for scan status sounds
+    const successPlayer = useAudioPlayer(successSound);
+    const errorPlayer = useAudioPlayer(errorSound);
+    const warningPlayer = useAudioPlayer(warningSound);
 
-    // Play success sound
-    const playSuccessSound = () => {
+    // Helper: get status display config
+    const getScanStatusConfig = (status: string) => {
+        switch (status) {
+            case 'Scanned success.':
+                return { icon: 'checkmark-circle' as const, color: '#34C759', label: 'Scanned success.' };
+            case 'Already scanned.':
+                return { icon: 'information-circle' as const, color: '#007AFF', label: 'Already scanned.' };
+            case 'Box not found.':
+                return { icon: 'close-circle' as const, color: '#FF3B30', label: 'Box not found.' };
+            default:
+                return { icon: 'checkmark-circle' as const, color: '#34C759', label: status || 'Scanned' };
+        }
+    };
+
+    // Play sound based on scan status
+    const playScanSound = (status: string) => {
         try {
-            player.seekTo(0);
-            player.play();
+            switch (status) {
+                case 'Box not found.':
+                    errorPlayer.seekTo(0);
+                    errorPlayer.play();
+                    break;
+                case 'Already scanned.':
+                    warningPlayer.seekTo(0);
+                    warningPlayer.play();
+                    break;
+                default:
+                    successPlayer.seekTo(0);
+                    successPlayer.play();
+                    break;
+            }
         } catch (err) {
             console.log('Could not play sound:', err);
         }
@@ -70,6 +101,7 @@ export default function ScanScreen() {
             setShipmentData(null);
             setIsCameraOpen(false);
             lastScannedRef.current = null;
+            reset();
         };
     }, []);
 
@@ -83,9 +115,15 @@ export default function ScanScreen() {
         try {
             const result = await scanShipment(data).unwrap();
             setShipmentData(result);
-            // Play success feedback
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            playSuccessSound();
+
+            // Play appropriate sound and haptic based on scan status
+            const status = result?.scanStatus || '';
+            if (status === 'Box not found.' || status === 'Already scanned.') {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            } else {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            }
+            playScanSound(status);
 
             // Refetch the list to show the new scan
             refetchList();
@@ -100,6 +138,7 @@ export default function ScanScreen() {
         setScanned(false);
         setShipmentData(null);
         lastScannedRef.current = null;
+        reset();
     };
 
     const handleCloseCamera = () => {
@@ -422,7 +461,7 @@ export default function ScanScreen() {
             <View style={styles.container}>
                 {/* Result View Overlay */}
                 {shipmentData ? (
-                    <View style={styles.resultContainer}>
+                    <SafeAreaView style={styles.resultContainer}>
                         <View style={styles.resultHeader}>
                             <TouchableOpacity onPress={handleCloseCamera} style={styles.closeButton}>
                                 <Ionicons name="close" size={28} color="#000" />
@@ -432,11 +471,18 @@ export default function ScanScreen() {
                         </View>
 
                         <ScrollView style={styles.resultScroll} contentContainerStyle={styles.resultContent}>
-                            {/* Success Header */}
-                            <View style={styles.successHeader}>
-                                <Ionicons name="checkmark-circle" size={48} color="#34C759" />
-                                <Text style={styles.successTitle}>Scan Successful</Text>
-                            </View>
+                            {/* Status Header */}
+                            {(() => {
+                                const statusConfig = getScanStatusConfig(shipmentData.scanStatus || '');
+                                return (
+                                    <View style={styles.successHeader}>
+                                        <Ionicons name={statusConfig.icon} size={48} color={statusConfig.color} />
+                                        <Text style={[styles.successTitle, { color: statusConfig.color }]}>
+                                            {statusConfig.label}
+                                        </Text>
+                                    </View>
+                                );
+                            })()}
 
                             {/* Shipment Info Card */}
                             <View style={styles.infoCard}>
@@ -521,7 +567,7 @@ export default function ScanScreen() {
                                 <Text style={styles.newScanButtonText}>New Scan</Text>
                             </TouchableOpacity>
                         </View>
-                    </View>
+                    </SafeAreaView>
                 ) : (
                     <>
                         <CameraView
