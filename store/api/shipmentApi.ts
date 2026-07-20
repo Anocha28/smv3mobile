@@ -383,13 +383,31 @@ export const shipmentApi = apiSlice.injectEndpoints({
             providesTags: (_result, _error, id) => [{ type: 'Shipment', id }],
         }),
 
-        // Scan shipment mutation
-        scanShipment: builder.mutation<ScanResponse, string>({
-            query: (barcode) => ({
+        // Scan shipment mutation. DHL shipments require the tracking scan too, so the
+        // backend can verify the label attached to the box belongs to this shipment.
+        scanShipment: builder.mutation<
+            ScanResponse,
+            { barcode: string; tracking?: string; overwriteToken?: string }
+        >({
+            query: ({ barcode, tracking = '', overwriteToken = '' }) => ({
                 url: `/shipment/scan/${barcode}`,
                 method: 'POST',
+                body: { tracking, overwriteToken },
             }),
             invalidatesTags: ['Shipment'],
+        }),
+
+        // Verifies admin credentials and returns a short-lived token allowing ONE
+        // scan to complete on the SM label alone (skipping the tracking check).
+        verifyScanOverwrite: builder.mutation<
+            { overwriteToken: string; adminName?: string },
+            { email: string; password: string }
+        >({
+            query: (credentials) => ({
+                url: '/shipment/scan/verify-overwrite',
+                method: 'POST',
+                body: credentials,
+            }),
         }),
 
         // Save new shipment mutation
@@ -434,6 +452,7 @@ export const {
     useGetPreShipmentListQuery,
     useGetShipmentDetailQuery,
     useScanShipmentMutation,
+    useVerifyScanOverwriteMutation,
     useSaveShipmentMutation,
     useUpdateShipmentMutation,
     useDeleteShipmentMutation,

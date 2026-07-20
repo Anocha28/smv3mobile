@@ -5,7 +5,9 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    KeyboardAvoidingView,
     Modal,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -110,6 +112,10 @@ export default function ApiSettingsModal({ visible, onClose }: ApiSettingsModalP
                     activeOpacity={1}
                     onPress={onClose}
                 />
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    style={styles.sheetKeyboardWrap}
+                >
                 <View style={styles.sheetContent}>
                     <View style={styles.sheetHandle} />
                     <View style={styles.sheetHeader}>
@@ -119,7 +125,11 @@ export default function ApiSettingsModal({ visible, onClose }: ApiSettingsModalP
                         </TouchableOpacity>
                     </View>
 
-                    <ScrollView style={styles.sheetBody}>
+                    <ScrollView
+                        style={styles.sheetBody}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerStyle={styles.sheetBodyContent}
+                    >
                         {/* Protocol */}
                         <Text style={styles.inputLabel}>Protocol</Text>
                         <View style={styles.toggleRow}>
@@ -224,6 +234,7 @@ export default function ApiSettingsModal({ visible, onClose }: ApiSettingsModalP
                         </View>
                     </ScrollView>
                 </View>
+                </KeyboardAvoidingView>
             </View>
         </Modal>
     );
@@ -268,9 +279,16 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         color: '#1a1a1a',
     },
+    sheetKeyboardWrap: {
+        // Lets the sheet lift above the keyboard instead of being covered by it.
+        justifyContent: 'flex-end',
+    },
     sheetBody: {
         paddingHorizontal: 20,
         paddingTop: 8,
+    },
+    sheetBodyContent: {
+        paddingBottom: 24,
     },
     inputLabel: {
         fontSize: 14,

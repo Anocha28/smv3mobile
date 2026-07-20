@@ -1,5 +1,5 @@
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { getCourierColor, ScannedShipment, useGetScannedShipmentsQuery, useScanShipmentMutation } from '@/store/api/apiSlice';
+import { getCourierColor, ScannedShipment, useGetScannedShipmentsQuery, useScanShipmentMutation, useVerifyScanOverwriteMutation } from '@/store/api/apiSlice';
 import { Ionicons } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -7,12 +7,14 @@ import * as Haptics from 'expo-haptics';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     FlatList,
     Modal,
     RefreshControl,
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     TouchableOpacity,
     View,
 } from 'react-native';
@@ -34,6 +36,22 @@ export default function ScanScreen() {
     const [shipmentData, setShipmentData] = useState<any | null>(null); // Using any temporarily to avoid type conflicts with ScanResponse vs ScannedShipment if they differ
 
     const lastScannedRef = useRef<string | null>(null);
+
+    // Two-step scan: a 12-char SM label (shipmentId + boxId) and a tracking number,
+    // in either order. Refs mirror the state so the camera callback never reads a
+    // stale closure between rapid scans.
+    const [pendingSm, setPendingSm] = useState('');
+    const [pendingTracking, setPendingTracking] = useState('');
+    const pendingSmRef = useRef('');
+    const pendingTrackingRef = useRef('');
+
+    // Admin overwrite — authorises exactly one SM-only scan.
+    const [overwriteArmed, setOverwriteArmed] = useState(false);
+    const overwriteTokenRef = useRef('');
+    const [showOverwriteModal, setShowOverwriteModal] = useState(false);
+    const [adminEmail, setAdminEmail] = useState('');
+    const [adminPassword, setAdminPassword] = useState('');
+    const [verifyScanOverwrite, { isLoading: isVerifying }] = useVerifyScanOverwriteMutation();
 
     // Analysis Modal State
     const [showAnalysisModal, setShowAnalysisModal] = useState(false);
@@ -105,15 +123,34 @@ export default function ScanScreen() {
         };
     }, []);
 
-    const handleBarcodeScanned = async ({ data }: { type: string; data: string }) => {
-        // Prevent duplicate scans
-        if (scanned || data === lastScannedRef.current) return;
+    const setSm = (value: string) => {
+        pendingSmRef.current = value;
+        setPendingSm(value);
+    };
 
-        setScanned(true);
-        lastScannedRef.current = data;
+    const setTracking = (value: string) => {
+        pendingTrackingRef.current = value;
+        setPendingTracking(value);
+    };
 
+    const clearPending = () => {
+        setSm('');
+        setTracking('');
+    };
+
+    const playErrorSound = () => {
         try {
-            const result = await scanShipment(data).unwrap();
+            errorPlayer.seekTo(0);
+            errorPlayer.play();
+        } catch (err) {
+            console.log('Could not play sound:', err);
+        }
+    };
+
+    const submitScan = async (barcode: string, tracking: string, overwriteToken: string) => {
+        setScanned(true);
+        try {
+            const result = await scanShipment({ barcode, tracking, overwriteToken }).unwrap();
             setShipmentData(result);
 
             // Play appropriate sound and haptic based on scan status
@@ -128,9 +165,87 @@ export default function ScanScreen() {
             // Refetch the list to show the new scan
             refetchList();
         } catch (err) {
-            // Error feedback
+            // Error feedback (a tracking mismatch lands here)
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            playErrorSound();
             console.error('Scan failed:', err);
+        } finally {
+            // Either way both values are dropped so the next attempt starts clean.
+            clearPending();
+        }
+    };
+
+    // A 12-char value is the SM label (shipmentId + boxId); anything else is a tracking.
+    // The backend only enforces the pairing for DHL shipments.
+    const handleBarcodeScanned = async ({ data }: { type: string; data: string }) => {
+        // Prevent duplicate scans
+        if (scanned || data === lastScannedRef.current) return;
+        lastScannedRef.current = data;
+
+        const value = String(data || '').trim();
+        if (!value) return;
+
+        const isSmLabel = value.length === 12;
+
+        // Admin overwrite: the SM label alone completes the scan (single use).
+        if (overwriteTokenRef.current) {
+            if (!isSmLabel) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                playErrorSound();
+                return;
+            }
+            const token = overwriteTokenRef.current;
+            overwriteTokenRef.current = '';
+            setOverwriteArmed(false);
+            await submitScan(value, '', token);
+            return;
+        }
+
+        if (isSmLabel) {
+            if (pendingTrackingRef.current) {
+                await submitScan(value, pendingTrackingRef.current, '');
+                return;
+            }
+            setSm(value);
+        } else {
+            if (pendingSmRef.current) {
+                await submitScan(pendingSmRef.current, value, '');
+                return;
+            }
+            setTracking(value);
+        }
+
+        // First of the pair captured — leave the camera live for the second scan.
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    };
+
+    const handleResetPending = () => {
+        clearPending();
+        lastScannedRef.current = null;
+    };
+
+    const toggleOverwrite = () => {
+        if (overwriteArmed || overwriteTokenRef.current) {
+            overwriteTokenRef.current = '';
+            setOverwriteArmed(false);
+            return;
+        }
+        setShowOverwriteModal(true);
+    };
+
+    const handleVerifyOverwrite = async () => {
+        try {
+            const res = await verifyScanOverwrite({ email: adminEmail, password: adminPassword }).unwrap();
+            overwriteTokenRef.current = res.overwriteToken;
+            setOverwriteArmed(true);
+            setShowOverwriteModal(false);
+            setAdminEmail('');
+            setAdminPassword('');
+            handleResetPending();
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch (err: any) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            Alert.alert('Verification failed', err?.data?.message || 'Invalid credentials.');
         }
     };
 
@@ -138,6 +253,7 @@ export default function ScanScreen() {
         setScanned(false);
         setShipmentData(null);
         lastScannedRef.current = null;
+        clearPending();
         reset();
     };
 
@@ -375,6 +491,74 @@ export default function ScanScreen() {
         );
     };
 
+    const renderOverwriteModal = () => {
+        const closeModal = () => {
+            setShowOverwriteModal(false);
+            setAdminEmail('');
+            setAdminPassword('');
+        };
+
+        return (
+            <Modal
+                animationType="fade"
+                transparent={true}
+                visible={showOverwriteModal}
+                onRequestClose={closeModal}
+            >
+                <View style={styles.permissionModalOverlay}>
+                    <View style={styles.permissionModalContent}>
+                        <View style={styles.permissionIconContainer}>
+                            <Ionicons name="lock-open" size={48} color="#FF9500" />
+                        </View>
+                        <Text style={styles.permissionTitle}>Admin Overwrite</Text>
+                        <Text style={styles.permissionMessage}>
+                            Verifying an admin allows one scan to complete with the SM label only,
+                            skipping the tracking check.
+                        </Text>
+
+                        <TextInput
+                            style={styles.overwriteInput}
+                            placeholder="Admin email"
+                            placeholderTextColor={isDark ? '#666' : '#999'}
+                            value={adminEmail}
+                            onChangeText={setAdminEmail}
+                            autoCapitalize="none"
+                            keyboardType="email-address"
+                        />
+                        <TextInput
+                            style={styles.overwriteInput}
+                            placeholder="Password"
+                            placeholderTextColor={isDark ? '#666' : '#999'}
+                            value={adminPassword}
+                            onChangeText={setAdminPassword}
+                            autoCapitalize="none"
+                            secureTextEntry
+                        />
+
+                        <View style={styles.permissionButtonContainer}>
+                            <TouchableOpacity style={styles.permissionCancelButton} onPress={closeModal}>
+                                <Text style={styles.permissionCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[
+                                    styles.permissionAllowButton,
+                                    (!adminEmail || !adminPassword || isVerifying) && styles.overwriteButtonDisabled,
+                                ]}
+                                disabled={!adminEmail || !adminPassword || isVerifying}
+                                onPress={handleVerifyOverwrite}
+                            >
+                                {isVerifying
+                                    ? <ActivityIndicator size="small" color="#fff" />
+                                    : <Text style={styles.permissionAllowText}>Verify</Text>
+                                }
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+        );
+    };
+
     // Render Dashboard (List View)
     const renderDashboard = () => (
         <SafeAreaView style={styles.dashboardContainer}>
@@ -595,8 +779,49 @@ export default function ScanScreen() {
                                     <View style={[styles.corner, styles.bottomRight]} />
                                 </View>
                                 <Text style={styles.instructions}>
-                                    Point camera at a barcode or QR code
+                                    {pendingSm
+                                        ? 'Now scan the TRACKING label'
+                                        : pendingTracking
+                                            ? 'Now scan the SM label'
+                                            : 'Scan the SM label or tracking'}
                                 </Text>
+
+                                {(pendingSm || pendingTracking) ? (
+                                    <View style={styles.pendingContainer}>
+                                        {pendingSm ? (
+                                            <View style={[styles.pendingChip, { borderColor: '#34C759' }]}>
+                                                <Text style={styles.pendingChipLabel}>SM</Text>
+                                                <Text style={styles.pendingChipValue}>
+                                                    {pendingSm.slice(0, 6)} · {pendingSm.slice(6, 12)}
+                                                </Text>
+                                            </View>
+                                        ) : null}
+                                        {pendingTracking ? (
+                                            <View style={[styles.pendingChip, { borderColor: '#AF52DE' }]}>
+                                                <Text style={styles.pendingChipLabel}>TRACKING</Text>
+                                                <Text style={styles.pendingChipValue}>{pendingTracking}</Text>
+                                            </View>
+                                        ) : null}
+                                        <TouchableOpacity onPress={handleResetPending}>
+                                            <Text style={styles.pendingReset}>reset</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                ) : null}
+
+                                <TouchableOpacity
+                                    style={[styles.overwritePill, overwriteArmed && styles.overwritePillArmed]}
+                                    onPress={toggleOverwrite}
+                                    activeOpacity={0.8}
+                                >
+                                    <Ionicons
+                                        name={overwriteArmed ? 'lock-open' : 'lock-closed'}
+                                        size={14}
+                                        color={overwriteArmed ? '#000' : '#fff'}
+                                    />
+                                    <Text style={[styles.overwriteText, overwriteArmed && styles.overwriteTextArmed]}>
+                                        {overwriteArmed ? 'Overwrite armed · next SM scan' : 'Admin overwrite'}
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
 
                             {isScanning && (
@@ -618,6 +843,8 @@ export default function ScanScreen() {
                                 </View>
                             )}
                         </View>
+
+                        {renderOverwriteModal()}
                     </>
                 )}
             </View>
@@ -631,6 +858,77 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: isDark ? '#000' : '#000',
+    },
+    // Two-step scan overlay
+    pendingContainer: {
+        marginTop: 16,
+        alignItems: 'center',
+        gap: 8,
+    },
+    pendingChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        borderWidth: 1,
+        borderRadius: 8,
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        backgroundColor: 'rgba(0,0,0,0.55)',
+    },
+    pendingChipLabel: {
+        color: '#bbb',
+        fontSize: 11,
+        fontWeight: '700',
+    },
+    pendingChipValue: {
+        color: '#fff',
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    pendingReset: {
+        color: '#ccc',
+        fontSize: 13,
+        textDecorationLine: 'underline',
+        marginTop: 2,
+    },
+    overwritePill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        alignSelf: 'center',
+        marginTop: 20,
+        borderRadius: 20,
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.4)',
+        backgroundColor: 'rgba(0,0,0,0.5)',
+    },
+    overwritePillArmed: {
+        backgroundColor: '#FF9500',
+        borderColor: '#FF9500',
+    },
+    overwriteText: {
+        color: '#fff',
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    overwriteTextArmed: {
+        color: '#000',
+    },
+    overwriteInput: {
+        width: '100%',
+        backgroundColor: isDark ? '#1c1c1e' : '#fff',
+        borderWidth: 1,
+        borderColor: isDark ? '#333' : '#e0e0e0',
+        borderRadius: 12,
+        padding: 14,
+        fontSize: 16,
+        color: isDark ? '#fff' : '#000',
+        marginBottom: 10,
+    },
+    overwriteButtonDisabled: {
+        opacity: 0.5,
     },
     // Dashboard Styles
     dashboardContainer: {
